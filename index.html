@@ -1,0 +1,579 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+
+class EditorPage extends StatefulWidget {
+  final String imagePath;
+  
+  const EditorPage({
+    super.key,
+    required this.imagePath,
+  });
+
+  @override
+  State<EditorPage> createState() => _EditorPageState();
+}
+
+class _EditorPageState extends State<EditorPage> with SingleTickerProviderStateMixin {
+  late AnimationController _animationController;
+  late Animation<double> _fadeAnimation;
+  double _brightness = 0.0;
+  double _contrast = 0.0;
+  bool _isLoading = false;
+  File? _imageFile;
+  bool _imageLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _animationController = AnimationController(
+      duration: const Duration(milliseconds: 500),
+      vsync: this,
+    );
+    _fadeAnimation = CurvedAnimation(
+      parent: _animationController,
+      curve: Curves.easeOut,
+    );
+    _animationController.forward();
+    
+    // Carregar imagem
+    _loadImage();
+  }
+
+  @override
+  void dispose() {
+    _animationController.dispose();
+    super.dispose();
+  }
+
+  void _loadImage() {
+    try {
+      final file = File(widget.imagePath);
+      if (file.existsSync()) {
+        setState(() {
+          _imageFile = file;
+          _imageLoaded = true;
+        });
+      } else {
+        _showError('Arquivo não encontrado');
+      }
+    } catch (e) {
+      _showError('Erro ao carregar imagem: $e');
+    }
+  }
+
+  void _showError(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Colors.red.shade700,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text("Editar Foto"),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.save_alt),
+            onPressed: _imageLoaded ? _saveImage : null,
+          ),
+          PopupMenuButton<String>(
+            onSelected: (value) {
+              // Implementar ações do menu
+            },
+            itemBuilder: (context) => [
+              const PopupMenuItem(
+                value: 'crop',
+                child: Row(
+                  children: [
+                    Icon(Icons.crop, size: 20),
+                    SizedBox(width: 12),
+                    Text('Cortar'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'rotate',
+                child: Row(
+                  children: [
+                    Icon(Icons.rotate_right, size: 20),
+                    SizedBox(width: 12),
+                    Text('Rotacionar'),
+                  ],
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'info',
+                child: Row(
+                  children: [
+                    Icon(Icons.info_outline, size: 20),
+                    SizedBox(width: 12),
+                    Text('Informações'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(4),
+          child: LinearProgressIndicator(
+            value: _isLoading ? null : 0,
+            backgroundColor: Colors.transparent,
+            color: Colors.blue.shade400,
+          ),
+        ),
+      ),
+      body: FadeTransition(
+        opacity: _fadeAnimation,
+        child: Column(
+          children: [
+            Expanded(
+              child: Container(
+                margin: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.black,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.3),
+                      blurRadius: 20,
+                      spreadRadius: 5,
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: _buildImageDisplay(),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.2),
+                    blurRadius: 20,
+                    offset: const Offset(0, -5),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _buildToolButton(
+                        icon: Icons.brightness_6,
+                        label: 'Brilho',
+                        onTap: _imageLoaded ? () => _showSliderDialog('Brilho', _brightness, (value) {
+                          setState(() => _brightness = value);
+                        }) : null,
+                      ),
+                      _buildToolButton(
+                        icon: Icons.contrast,
+                        label: 'Contraste',
+                        onTap: _imageLoaded ? () => _showSliderDialog('Contraste', _contrast, (value) {
+                          setState(() => _contrast = value);
+                        }) : null,
+                      ),
+                      _buildToolButton(
+                        icon: Icons.crop,
+                        label: 'Cortar',
+                        onTap: _imageLoaded ? () {
+                          // Implementar crop
+                        } : null,
+                      ),
+                      _buildToolButton(
+                        icon: Icons.filter,
+                        label: 'Filtros',
+                        onTap: _imageLoaded ? () => _showFiltersDialog() : null,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _imageLoaded ? () => _resetAdjustments() : null,
+                          icon: const Icon(Icons.restart_alt),
+                          label: const Text('Resetar'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.red.shade400,
+                            side: BorderSide(color: Colors.red.shade400.withOpacity(0.5)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _imageLoaded ? _saveImage : null,
+                          icon: const Icon(Icons.check),
+                          label: const Text('Salvar'),
+                          style: FilledButton.styleFrom(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildImageDisplay() {
+    if (_isLoading) {
+      return const Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 16),
+            Text('Carregando imagem...'),
+          ],
+        ),
+      );
+    }
+
+    if (!_imageLoaded || _imageFile == null) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.broken_image,
+              size: 64,
+              color: Colors.grey.shade600,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Erro ao carregar imagem',
+              style: TextStyle(color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton(
+              onPressed: _loadImage,
+              child: const Text('Tentar novamente'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    try {
+      return Image.file(
+        _imageFile!,
+        fit: BoxFit.contain,
+        errorBuilder: (context, error, stackTrace) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 64,
+                  color: Colors.grey.shade600,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Erro ao exibir imagem',
+                  style: TextStyle(color: Colors.grey.shade600),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    } catch (e) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.error_outline,
+              size: 64,
+              color: Colors.grey.shade600,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Erro: $e',
+              style: TextStyle(color: Colors.grey.shade600),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+  Widget _buildToolButton({
+    required IconData icon,
+    required String label,
+    VoidCallback? onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: onTap != null 
+            ? Colors.grey.shade800.withOpacity(0.3)
+            : Colors.grey.shade800.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          children: [
+            Icon(
+              icon, 
+              size: 28, 
+              color: onTap != null 
+                ? Colors.grey.shade300
+                : Colors.grey.shade600,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                color: onTap != null 
+                  ? Colors.grey.shade400
+                  : Colors.grey.shade600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showSliderDialog(String title, double value, Function(double) onChanged) {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Icon(Icons.remove, color: Colors.grey.shade400),
+                      Expanded(
+                        child: Slider(
+                          value: value,
+                          min: -1.0,
+                          max: 1.0,
+                          divisions: 100,
+                          activeColor: Colors.blue.shade400,
+                          thumbColor: Colors.blue.shade300,
+                          onChanged: (v) {
+                            setState(() => value = v);
+                            onChanged(v);
+                          },
+                        ),
+                      ),
+                      Icon(Icons.add, color: Colors.grey.shade400),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    value.toStringAsFixed(2),
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.blue,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Aplicar'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showFiltersDialog() {
+    final filters = [
+      {'name': 'Original', 'color': Colors.grey, 'icon': Icons.filter_none},
+      {'name': 'Vintage', 'color': Colors.amber, 'icon': Icons.filter_vintage},
+      {'name': 'Cinza', 'color': Colors.grey, 'icon': Icons.filter_b_and_w},
+      {'name': 'Vibrante', 'color': Colors.pink, 'icon': Icons.filter_vibrant},
+      {'name': 'Frio', 'color': Colors.blue, 'icon': Icons.filter_tilt_shift},
+      {'name': 'Quente', 'color': Colors.orange, 'icon': Icons.filter_frames},
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        return Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Filtros',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                height: 120,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: filters.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 16),
+                  itemBuilder: (context, index) {
+                    final filter = filters[index];
+                    return GestureDetector(
+                      onTap: () {
+                        // Aplicar filtro
+                        Navigator.pop(context);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Filtro "${filter['name']}" aplicado!'),
+                            duration: const Duration(seconds: 1),
+                          ),
+                        );
+                      },
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 70,
+                            height: 70,
+                            decoration: BoxDecoration(
+                              color: (filter['color'] as Color).withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: (filter['color'] as Color).withOpacity(0.5),
+                                width: 2,
+                              ),
+                            ),
+                            child: Icon(
+                              filter['icon'] as IconData,
+                              color: filter['color'] as Color,
+                              size: 30,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            filter['name'] as String,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey.shade400,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _resetAdjustments() {
+    setState(() {
+      _brightness = 0.0;
+      _contrast = 0.0;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Ajustes resetados!'),
+        duration: Duration(seconds: 1),
+      ),
+    );
+  }
+
+  Future<void> _saveImage() async {
+    if (!_imageLoaded || _imageFile == null) {
+      _showError('Nenhuma imagem para salvar');
+      return;
+    }
+
+    setState(() => _isLoading = true);
+    
+    try {
+      // Simular salvamento
+      await Future.delayed(const Duration(milliseconds: 1500));
+      
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(Icons.check_circle, color: Colors.green),
+                SizedBox(width: 12),
+                Text('Imagem salva com sucesso!'),
+              ],
+            ),
+            backgroundColor: Colors.green.shade700,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        Future.delayed(const Duration(seconds: 1), () {
+          if (mounted) Navigator.pop(context);
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        _showError('Erro ao salvar: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+}
